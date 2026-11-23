@@ -30,6 +30,7 @@
 
 U_NAMESPACE_BEGIN
 
+class Measure;
 class StringEnumeration;
 class MeasureUnitImpl;
 
@@ -671,6 +672,58 @@ class U_I18N_API MeasureUnit: public UObject {
      * @stable ICU 68
      */
     inline std::pair<LocalArray<MeasureUnit>, int32_t> splitToSingleUnits(UErrorCode& status) const;
+
+#ifndef U_HIDE_INTERNAL_API
+    /**
+     * Converts a numeric value from another unit to this unit.
+     *
+     * Example usage:
+     * <pre>
+     * MeasureUnit meter = MeasureUnit::getMeter();
+     * MeasureUnit centimeter = MeasureUnit::getCentimeter();
+     * double valueInCentimeters = 100.0;
+     * double valueInMeters = meter.convertFrom(valueInCentimeters, centimeter, status);
+     * </pre>
+     *
+     * Note: This method supports conversion only between SINGLE and COMPOUND units.
+     * Conversion involving MIXED units is not supported.
+     *
+     * See UMeasureUnitComplexity for details on unit types.
+     *
+     * @param value The numeric value in the other unit to be converted.
+     * @param other The unit from which the value is being converted.
+     * @param status Set to U_UNITS_INCOMPATIBLE_ERROR if the units are not compatible,
+     *               or U_ILLEGAL_ARGUMENT_ERROR if one of the units is MIXED or not convertible.
+     * @return The value converted to this unit.
+     * @internal ICU 80 technology preview
+     */
+    double convertFrom(double value, const MeasureUnit& other, UErrorCode& status) const;
+
+    /**
+     * Converts a Measure from another unit to this unit.
+     *
+     * Example usage:
+     * <pre>
+     * MeasureUnit meter = MeasureUnit::getMeter();
+     * Measure measure(100.0, MeasureUnit::createCentimeter(status), status);
+     * Measure convertedMeasure = meter.convertFrom(measure, status);
+     * </pre>
+     *
+     * Note: This method supports conversion only between SINGLE and COMPOUND units.
+     * Conversion involving MIXED units is not supported.
+     *
+     * See UMeasureUnitComplexity for details on unit types.
+     *
+     * Note: This method is a wrapper around convertFrom(double, const MeasureUnit&, UErrorCode&).
+     *
+     * @param measure The measure to be converted.
+     * @param status Set to U_UNITS_INCOMPATIBLE_ERROR if the units are not compatible,
+     *               or U_ILLEGAL_ARGUMENT_ERROR if one of the units is MIXED or not convertible.
+     * @return The measure converted to this unit.
+     * @internal ICU 80 technology preview
+     */
+    Measure convertFrom(const Measure& measure, UErrorCode& status) const;
+#endif  // U_HIDE_INTERNAL_API
 
     /**
      * getAvailable gets all of the available units.

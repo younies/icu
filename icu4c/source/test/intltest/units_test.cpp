@@ -546,6 +546,16 @@ void unitsTestDataLineFn(void *context, char *fields[][2], int32_t fieldCount, U
     msg.clear();
     msg.append("Converting 1000 ", status).append(x, status).append(" to ", status).append(y, status);
     unitsTest->assertEqualsNear(msg.data(), expected, got, 0.0001 * expected);
+
+    // Public preview API: MeasureUnit::convertFrom
+    MeasureUnit sourcePublic = MeasureUnit::forIdentifier(x, status);
+    MeasureUnit targetPublic = MeasureUnit::forIdentifier(y, status);
+    double publicGot = targetPublic.convertFrom(1000.0, sourcePublic, status);
+    if (!status.errIfFailureAndReset("MeasureUnit::convertFrom(<%s>, <%s>)", sourceIdent.data(),
+                                     targetIdent.data())) {
+        double delta = expected == 0.0 ? 1e-12 : 0.0001 * uprv_fabs(expected);
+        unitsTest->assertEqualsNear(msg.data(), expected, publicGot, delta);
+    }
     double inverted = converter.convertInverse(got);
     msg.clear();
     msg.append("Converting back to ", status).append(x, status).append(" from ", status).append(y, status);

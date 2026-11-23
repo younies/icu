@@ -583,12 +583,26 @@ typedef enum UErrorCode {
      */
     U_INPUT_TOO_LONG_ERROR = 31,
 
+#ifndef U_HIDE_INTERNAL_API
+    /**
+     * Indicates that the units cannot be converted due to incompatibility.
+     *
+     * Examples of unit compatibility:
+     * - Converting `meter` to `mile` is linearly convertible (compatible).
+     * - Converting `liter-per-100-kilometer` to `mile-per-gallon` is reciprocally convertible (compatible).
+     * - Converting `meter` to `kilogram` is not convertible (incompatible).
+     *
+     * @internal ICU 80 technology preview
+     */
+    U_UNITS_INCOMPATIBLE_ERROR = 32,
+#endif  // U_HIDE_INTERNAL_API
+
 #ifndef U_HIDE_DEPRECATED_API
     /**
      * One more than the highest standard error code.
      * @deprecated ICU 58 The numeric value may change over time, see ICU ticket #12420.
      */
-    U_STANDARD_ERROR_LIMIT = 32,
+    U_STANDARD_ERROR_LIMIT = 33,
 #endif  // U_HIDE_DEPRECATED_API
 
     /*
