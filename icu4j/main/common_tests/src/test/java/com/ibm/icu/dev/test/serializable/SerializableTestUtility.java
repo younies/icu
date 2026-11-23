@@ -38,6 +38,7 @@ import com.ibm.icu.util.TimeArrayTimeZoneRule;
 import com.ibm.icu.util.TimeZone;
 import com.ibm.icu.util.TimeZoneRule;
 import com.ibm.icu.util.ULocale;
+import com.ibm.icu.util.UnitsIncompatibleException;
 import com.ibm.icu.util.VTimeZone;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -858,6 +859,19 @@ public class SerializableTestUtility {
         }
     }
 
+    @SuppressWarnings("deprecation")
+    private static class UnitsIncompatibleExceptionHandler extends ExceptionHandlerBase {
+        @Override
+        public Object[] getTestObjects() {
+            return new UnitsIncompatibleException[] {
+                new UnitsIncompatibleException(),
+                new UnitsIncompatibleException("msg1"),
+                new UnitsIncompatibleException(new RuntimeException("rte1")),
+                new UnitsIncompatibleException("msg2", new RuntimeException("rte2"))
+            };
+        }
+    }
+
     private static class MFParseExceptionHandler extends ExceptionHandlerBase {
         @Override
         public Object[] getTestObjects() {
@@ -1025,6 +1039,9 @@ public class SerializableTestUtility {
                 "com.ibm.icu.util.ICUCloneNotSupportedException",
                 new ICUCloneNotSupportedExceptionHandler());
         map.put("com.ibm.icu.util.ICUInputTooLongException", new ICUInputTooLongExceptionHandler());
+        map.put(
+                "com.ibm.icu.util.UnitsIncompatibleException",
+                new UnitsIncompatibleExceptionHandler());
 
         map.put("com.ibm.icu.message2.MFParseException", new MFParseExceptionHandler());
     }

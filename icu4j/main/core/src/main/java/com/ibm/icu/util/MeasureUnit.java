@@ -12,8 +12,10 @@ import com.ibm.icu.impl.CollectionSet;
 import com.ibm.icu.impl.ICUData;
 import com.ibm.icu.impl.ICUResourceBundle;
 import com.ibm.icu.impl.UResource;
+import com.ibm.icu.impl.units.ConversionRates;
 import com.ibm.icu.impl.units.MeasureUnitImpl;
 import com.ibm.icu.impl.units.SingleUnitImpl;
+import com.ibm.icu.impl.units.UnitsConverter;
 import com.ibm.icu.text.UnicodeSet;
 import java.io.Externalizable;
 import java.io.IOException;
@@ -740,6 +742,99 @@ public class MeasureUnit implements Serializable {
         }
 
         return result;
+    }
+
+    /**
+     * Converts a numeric value from another unit to this unit.
+     *
+     * <p>Example usage:
+     *
+     * <pre>{@code
+     * MeasureUnit meter = MeasureUnit.METER;
+     * MeasureUnit centimeter = MeasureUnit.CENTIMETER;
+     * double valueInCentimeters = 100.0;
+     * double valueInMeters = meter.convertFrom(valueInCentimeters, centimeter);
+     * }</pre>
+     *
+     * <p>Note: This method supports conversion only between SINGLE and COMPOUND units. Conversion
+     * involving MIXED units is not supported.
+     *
+     * <p>See {@link Complexity} for details on unit types.
+     *
+     * @param value The numeric value in the other unit to be converted.
+     * @param other The unit from which the value is being converted.
+     * @return The value converted to this unit.
+     * @throws NullPointerException if {@code other} is null.
+     * @throws IllegalArgumentException if one of the units is MIXED or not convertible.
+     * @throws UnitsIncompatibleException if the units are not compatible with each other.
+     * @internal ICU 80 technology preview
+     * @deprecated This API is for technology preview only.
+     */
+    @Deprecated
+    public double convertFrom(double value, MeasureUnit other) {
+        if (other == null) {
+            throw new NullPointerException("other must not be null");
+        }
+
+        MeasureUnitImpl thisImpl = getMaybeReferenceOfMeasureUnitImpl();
+        MeasureUnitImpl otherImpl = other.getMaybeReferenceOfMeasureUnitImpl();
+
+        if (thisImpl.getComplexity() == Complexity.MIXED
+                || otherImpl.getComplexity() == Complexity.MIXED
+                || thisImpl.getSingleUnits().isEmpty()
+                || otherImpl.getSingleUnits().isEmpty()) {
+            throw new IllegalArgumentException(
+                    "Conversion is only supported between SINGLE and COMPOUND units");
+        }
+
+        ConversionRates conversionRates = new ConversionRates();
+        UnitsConverter.Convertibility convertibility =
+                UnitsConverter.extractConvertibility(otherImpl, thisImpl, conversionRates);
+        if (convertibility == UnitsConverter.Convertibility.UNCONVERTIBLE) {
+            throw new UnitsIncompatibleException(
+                    "Cannot convert from " + other.getIdentifier() + " to " + this.getIdentifier());
+        }
+
+        UnitsConverter converter =
+                new UnitsConverter(otherImpl, thisImpl, conversionRates, convertibility);
+        return converter.convert(value);
+    }
+
+    /**
+     * Converts a {@link Measure} from another unit to this unit.
+     *
+     * <p>Example usage:
+     *
+     * <pre>{@code
+     * MeasureUnit meter = MeasureUnit.METER;
+     * MeasureUnit centimeter = MeasureUnit.CENTIMETER;
+     * Measure measure = new Measure(100.0, centimeter);
+     * Measure convertedMeasure = meter.convertFrom(measure);
+     * }</pre>
+     *
+     * <p>Note: This method supports conversion only between SINGLE and COMPOUND units. Conversion
+     * involving MIXED units is not supported.
+     *
+     * <p>See {@link Complexity} for details on unit types.
+     *
+     * <p>Note: This method is a wrapper around {@link #convertFrom(double, MeasureUnit)}.
+     *
+     * @param measure The measure to be converted.
+     * @return The measure converted to this unit.
+     * @throws NullPointerException if {@code measure} is null.
+     * @throws IllegalArgumentException if one of the units is MIXED or not convertible.
+     * @throws UnitsIncompatibleException if the units are not compatible with each other.
+     * @internal ICU 80 technology preview
+     * @deprecated This API is for technology preview only.
+     */
+    @Deprecated
+    public Measure convertFrom(Measure measure) {
+        if (measure == null) {
+            throw new NullPointerException("measure must not be null");
+        }
+
+        double convertedValue = convertFrom(measure.getNumber().doubleValue(), measure.getUnit());
+        return new Measure(convertedValue, this);
     }
 
     /**
