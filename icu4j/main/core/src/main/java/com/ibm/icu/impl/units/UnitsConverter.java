@@ -46,10 +46,29 @@ public class UnitsConverter {
      * @param target represents the target unit.
      * @param conversionRates contains all the needed conversion rates.
      */
-    @SuppressWarnings("ReferenceEquality")
     public UnitsConverter(
             MeasureUnitImpl source, MeasureUnitImpl target, ConversionRates conversionRates) {
-        Convertibility convertibility = extractConvertibility(source, target, conversionRates);
+        this(
+                source,
+                target,
+                conversionRates,
+                extractConvertibility(source, target, conversionRates));
+    }
+
+    /**
+     * Constructor of <code>UnitsConverter</code> with precomputed {@link Convertibility}.
+     *
+     * @param source represents the source unit.
+     * @param target represents the target unit.
+     * @param conversionRates contains all the needed conversion rates.
+     * @param convertibility precomputed convertibility between {@code source} and {@code target}.
+     */
+    @SuppressWarnings("ReferenceEquality")
+    public UnitsConverter(
+            MeasureUnitImpl source,
+            MeasureUnitImpl target,
+            ConversionRates conversionRates,
+            Convertibility convertibility) {
         if (convertibility != Convertibility.CONVERTIBLE
                 && convertibility != Convertibility.RECIPROCAL) {
             throw new IllegalIcuArgumentException("input units must be convertible or reciprocal");
@@ -178,6 +197,32 @@ public class UnitsConverter {
             result = BigDecimal.ONE.divide(result, DECIMAL128);
         }
         return result;
+    }
+
+    /** Converts a {@code double} measurement in the source unit to the target unit. */
+    public double convert(double inputValue) {
+        if (Double.isNaN(inputValue)) {
+            return Double.NaN;
+        }
+        if (Double.isInfinite(inputValue)) {
+            if ("beaufort".equals(this.specialSource) || "beaufort".equals(this.specialTarget)) {
+                if (inputValue < 0) {
+                    return 0.0;
+                }
+                BigDecimal clamped = BigDecimal.valueOf(minMetersPerSecForBeaufort.length - 2);
+                return "beaufort".equals(this.specialSource)
+                        ? convert(clamped).doubleValue()
+                        : clamped.doubleValue();
+            }
+            return this.reciprocal ? (1.0 / inputValue) : inputValue;
+        }
+        if (inputValue == 0.0
+                && this.reciprocal
+                && this.specialSource == null
+                && this.specialTarget == null) {
+            return Double.POSITIVE_INFINITY;
+        }
+        return convert(BigDecimal.valueOf(inputValue)).doubleValue();
     }
 
     // Convert inputValue (target) to base then to source

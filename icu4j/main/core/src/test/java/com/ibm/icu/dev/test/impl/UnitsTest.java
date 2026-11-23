@@ -1055,4 +1055,32 @@ public class UnitsTest {
             // Expected exception
         }
     }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    public void testMeasureUnitConvertFromWithCLDRTests() throws IOException {
+        try (BufferedReader f = TestUtil.getUtf8DataReader("cldr/units/unitsTest.txt")) {
+            String line;
+            while ((line = f.readLine()) != null) {
+                if (line.isEmpty() || line.startsWith("#")) {
+                    continue;
+                }
+                String[] fields =
+                        line.replaceAll(" ", "")
+                                .replaceAll(",", "")
+                                .replaceAll("\t", "")
+                                .split(";");
+                String sourceId = fields[1];
+                String targetId = fields[2];
+                double expected = Double.parseDouble(fields[4]);
+
+                MeasureUnit source = MeasureUnit.forIdentifier(sourceId);
+                MeasureUnit target = MeasureUnit.forIdentifier(targetId);
+                double actual = target.convertFrom(1000.0, source);
+                double maxDelta = expected == 0.0 ? 1e-12 : 1e-4 * Math.abs(expected);
+                assertEquals(
+                        "CLDR 1000 " + sourceId + " -> " + targetId, expected, actual, maxDelta);
+            }
+        }
+    }
 }

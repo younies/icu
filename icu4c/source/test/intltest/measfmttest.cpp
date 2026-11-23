@@ -21,6 +21,7 @@
 #include "cstr.h"
 #include "cstring.h"
 #include "measunit_impl.h"
+#include "putilimp.h"
 #include "unicode/currunit.h"
 #include "unicode/decimfmt.h"
 #include "unicode/measfmt.h"
@@ -110,6 +111,9 @@ private:
     void TestInternalMeasureUnitImpl();
     void TestMeasureEquality();
     void TestMeasureUnitMove();
+    void TestConvertFrom();
+    void TestConvertFromMeasure();
+    void TestConvertFromErrors();
 
     void verifyFormat(
         const char *description,
@@ -252,6 +256,9 @@ void MeasureFormatTest::runIndexedTest(
     TESTCASE_AUTO(TestInternalMeasureUnitImpl);
     TESTCASE_AUTO(TestMeasureEquality);
     TESTCASE_AUTO(TestMeasureUnitMove);
+    TESTCASE_AUTO(TestConvertFrom);
+    TESTCASE_AUTO(TestConvertFromMeasure);
+    TESTCASE_AUTO(TestConvertFromErrors);
     TESTCASE_AUTO_END;
 }
 
@@ -7209,6 +7216,221 @@ void MeasureFormatTest::TestMeasureUnitMove() {
     CurrencyUnit restored(target, status);
     assertSuccess("Restore currency after move", status);
     assertEquals("Restored currency identifier", "QZZ", restored.getIdentifier());
+}
+
+void MeasureFormatTest::TestConvertFrom() {
+    IcuTestErrorCode status(*this, "TestConvertFrom");
+
+    MeasureUnit sqFtPerSec = MeasureUnit::forIdentifier("square-foot-per-second", status);
+    MeasureUnit sqMPerSec = MeasureUnit::forIdentifier("square-meter-per-second", status);
+    MeasureUnit secPerMeter = MeasureUnit::forIdentifier("second-per-meter", status);
+    MeasureUnit milePer100Hour =
+        MeasureUnit::getMile()
+            .product(MeasureUnit::getHour().reciprocal(status), status)
+            .withConstantDenominator(100, status);
+    MeasureUnit foodCalorie = MeasureUnit::forIdentifier("foodcalorie", status);
+    MeasureUnit mebibyte = MeasureUnit::forIdentifier("mebibyte", status);
+    if (status.errIfFailureAndReset("Setup units")) {
+        return;
+    }
+
+    struct ConversionCase {
+        MeasureUnit source;
+        MeasureUnit target;
+        double input;
+        double expected;
+        double delta;
+    } cases[] = {
+        // Single and prefixed units
+        {MeasureUnit::getCentimeter(), MeasureUnit::getMeter(), 100.0, 1.0, 1e-12},
+        {MeasureUnit::getMeter(), MeasureUnit::getCentimeter(), 1.0, 100.0, 1e-9},
+        {MeasureUnit::getKilometer(), MeasureUnit::getMeter(), 2.5, 2500.0, 1e-9},
+        {MeasureUnit::getFoot(), MeasureUnit::getMeter(), 3.0, 0.9144, 1e-12},
+        {MeasureUnit::getInch(), MeasureUnit::getCentimeter(), 10.0, 25.4, 1e-12},
+        {MeasureUnit::getOunce(), MeasureUnit::getPound(), 16.0, 1.0, 1e-12},
+        {mebibyte, MeasureUnit::getByte(), 1.0, 1048576.0, 1e-9},
+        {MeasureUnit::getMeter(), MeasureUnit::getMeter(), 42.5, 42.5, 1e-12},
+
+        // Temperature with offsets
+        {MeasureUnit::getCelsius(), MeasureUnit::getFahrenheit(), 0.0, 32.0, 1e-9},
+        {MeasureUnit::getCelsius(), MeasureUnit::getFahrenheit(), -40.0, -40.0, 1e-9},
+        {MeasureUnit::getCelsius(), MeasureUnit::getFahrenheit(), 100.0, 212.0, 1e-9},
+        {MeasureUnit::getFahrenheit(), MeasureUnit::getCelsius(), 32.0, 0.0, 1e-9},
+        {MeasureUnit::getKelvin(), MeasureUnit::getCelsius(), 0.0, -273.15, 1e-9},
+        {MeasureUnit::getKelvin(), MeasureUnit::getCelsius(), 300.0, 26.85, 1e-9},
+        {MeasureUnit::getFahrenheit(), MeasureUnit::getFahrenheit(), 1000.0, 1000.0, 1e-9},
+
+        // Compound units and constant denominators
+        {MeasureUnit::getKilometerPerHour(), MeasureUnit::getMeterPerSecond(), 3.6, 1.0, 1e-12},
+        {MeasureUnit::getHectare(), MeasureUnit::getSquareMeter(), 1.0, 10000.0, 1e-9},
+        {sqFtPerSec, sqMPerSec, 1.0, 0.09290304, 1e-12},
+        {milePer100Hour, MeasureUnit::getMeterPerSecond(), 1.0, 0.0044704, 1e-12},
+
+        // Reciprocal conversions
+        {MeasureUnit::getLiterPer100Kilometers(), MeasureUnit::getMilePerGallon(), 6.6, 35.638573, 1e-4},
+        {MeasureUnit::getMeterPerSecond(), secPerMeter, 2.0, 0.5, 1e-12},
+
+        // Special scale (Beaufort)
+        {MeasureUnit::getBeaufort(), MeasureUnit::getMeterPerSecond(), 4.0, 6.75, 1e-9},
+        {MeasureUnit::getMeterPerSecond(), MeasureUnit::getBeaufort(), 6.75, 4.0, 1e-9},
+
+        // Aliases
+        {foodCalorie, MeasureUnit::getKilocalorie(), 5.0, 5.0, 1e-12},
+        {MeasureUnit::getMetricTon(), MeasureUnit::getTonne(), 2.0, 2.0, 1e-12},
+        {MeasureUnit::getPartPerMillion(), MeasureUnit::getPercent(), 10000.0, 1.0, 1e-12},
+    };
+
+    for (const auto &c : cases) {
+        double actual = c.target.convertFrom(c.input, c.source, status);
+        if (status.errDataIfFailureAndReset("%s -> %s", c.source.getIdentifier(), c.target.getIdentifier())) {
+            continue;
+        }
+        UnicodeString msg = UnicodeString(c.source.getIdentifier()) + u" -> " + c.target.getIdentifier();
+        assertEqualsNear(msg, c.expected, actual, c.delta);
+    }
+
+    // Special IEEE-754 values
+    double nanResult = MeasureUnit::getMeter().convertFrom(uprv_getNaN(), MeasureUnit::getFoot(), status);
+    if (!status.errDataIfFailureAndReset("NaN conversion")) {
+        assertTrue(u"NaN propagation", static_cast<UBool>(uprv_isNaN(nanResult)));
+    }
+
+    double posInfResult =
+        MeasureUnit::getMeter().convertFrom(uprv_getInfinity(), MeasureUnit::getFoot(), status);
+    if (!status.errDataIfFailureAndReset("+Inf conversion")) {
+        assertEquals(u"Linear +Infinity", uprv_getInfinity(), posInfResult);
+    }
+
+    double negInfResult =
+        MeasureUnit::getMeter().convertFrom(-uprv_getInfinity(), MeasureUnit::getFoot(), status);
+    if (!status.errDataIfFailureAndReset("-Inf conversion")) {
+        assertEquals(u"Linear -Infinity", -uprv_getInfinity(), negInfResult);
+    }
+
+    double recipZero =
+        MeasureUnit::getMilePerGallon().convertFrom(0.0, MeasureUnit::getLiterPer100Kilometers(), status);
+    if (!status.errDataIfFailureAndReset("Reciprocal zero")) {
+        assertEquals(u"Reciprocal zero -> +Infinity", uprv_getInfinity(), recipZero);
+    }
+
+    double recipInf = MeasureUnit::getLiterPer100Kilometers().convertFrom(
+        uprv_getInfinity(), MeasureUnit::getMilePerGallon(), status);
+    if (!status.errDataIfFailureAndReset("Reciprocal +Infinity")) {
+        assertEquals(u"Reciprocal +Infinity -> zero", 0.0, recipInf);
+    }
+}
+
+void MeasureFormatTest::TestConvertFromMeasure() {
+    IcuTestErrorCode status(*this, "TestConvertFromMeasure");
+
+    Measure cmMeasure(250.0, MeasureUnit::createCentimeter(status), status);
+    Measure mMeasure = MeasureUnit::getMeter().convertFrom(cmMeasure, status);
+    if (!status.errDataIfFailureAndReset("Measure double conversion")) {
+        assertTrue(u"Measure unit", MeasureUnit::getMeter() == mMeasure.getUnit());
+        assertEqualsNear(u"Measure value", 2.5, mMeasure.getNumber().getDouble(status), 1e-12);
+    }
+
+    // Integer Formattable inside Measure
+    Measure minutes(Formattable(static_cast<int32_t>(150)), TimeUnit::createInstance(TimeUnit::UTIMEUNIT_MINUTE, status), status);
+    LocalPointer<TimeUnit> hour(TimeUnit::createInstance(TimeUnit::UTIMEUNIT_HOUR, status), status);
+    if (!status.errIfFailureAndReset("Create TimeUnit")) {
+        Measure hours = hour->convertFrom(minutes, status);
+        if (!status.errDataIfFailureAndReset("TimeUnit Measure conversion")) {
+            assertTrue(u"TimeUnit target unit", *hour == hours.getUnit());
+            assertEqualsNear(u"TimeUnit converted value", 2.5, hours.getNumber().getDouble(status), 1e-12);
+        }
+    }
+
+    Measure sameInput(12.5, MeasureUnit::createMeter(status), status);
+    Measure sameOutput = MeasureUnit::getMeter().convertFrom(sameInput, status);
+    if (!status.errDataIfFailureAndReset("Same unit Measure conversion")) {
+        assertTrue(u"Same unit", MeasureUnit::getMeter() == sameOutput.getUnit());
+        assertEqualsNear(u"Same unit value", 12.5, sameOutput.getNumber().getDouble(status), 1e-12);
+    }
+}
+
+void MeasureFormatTest::TestConvertFromErrors() {
+    assertEquals("u_errorName(U_UNITS_INCOMPATIBLE_ERROR)",
+                 "U_UNITS_INCOMPATIBLE_ERROR",
+                 u_errorName(U_UNITS_INCOMPATIBLE_ERROR));
+
+    // Incompatible units set U_UNITS_INCOMPATIBLE_ERROR
+    {
+        UErrorCode status = U_ZERO_ERROR;
+        MeasureUnit::getMeter().convertFrom(1.0, MeasureUnit::getKilogram(), status);
+        if (status != U_MISSING_RESOURCE_ERROR) {
+            assertEquals("meter <- kilogram", U_UNITS_INCOMPATIBLE_ERROR, status);
+        }
+    }
+    {
+        UErrorCode status = U_ZERO_ERROR;
+        MeasureUnit::getSecond().convertFrom(1.0, MeasureUnit::getHertz(), status);
+        if (status != U_MISSING_RESOURCE_ERROR) {
+            assertEquals("second <- hertz", U_UNITS_INCOMPATIBLE_ERROR, status);
+        }
+    }
+    {
+        UErrorCode status = U_ZERO_ERROR;
+        Measure kgMeasure(1.0, MeasureUnit::createKilogram(status), status);
+        assertSuccess("Create kilogram Measure", status);
+        Measure converted = MeasureUnit::getMeter().convertFrom(kgMeasure, status);
+        (void)converted;
+        if (status != U_MISSING_RESOURCE_ERROR) {
+            assertEquals("Measure meter <- kilogram", U_UNITS_INCOMPATIBLE_ERROR, status);
+        }
+    }
+
+    // Mixed units set U_ILLEGAL_ARGUMENT_ERROR (not U_UNITS_INCOMPATIBLE_ERROR)
+    UErrorCode parseStatus = U_ZERO_ERROR;
+    MeasureUnit footAndInch = MeasureUnit::forIdentifier("foot-and-inch", parseStatus);
+    if (assertSuccess("Parse foot-and-inch", parseStatus)) {
+        const MeasureUnit mixedPairs[][2] = {
+            {footAndInch, MeasureUnit::getMeter()},
+            {MeasureUnit::getMeter(), footAndInch},
+            {footAndInch, footAndInch},
+        };
+        for (const auto &pair : mixedPairs) {
+            UErrorCode status = U_ZERO_ERROR;
+            pair[0].convertFrom(1.0, pair[1], status);
+            assertEquals("Mixed unit double", U_ILLEGAL_ARGUMENT_ERROR, status);
+
+            UErrorCode mStatus = U_ZERO_ERROR;
+            Measure m(1.0, pair[1].clone(), mStatus);
+            assertSuccess("Clone mixed Measure", mStatus);
+            Measure out = pair[0].convertFrom(m, mStatus);
+            (void)out;
+            assertEquals("Mixed unit Measure", U_ILLEGAL_ARGUMENT_ERROR, mStatus);
+        }
+    }
+
+    // Non-convertible units (currency, generic temperature, dimensionless empty unit)
+    UErrorCode currStatus = U_ZERO_ERROR;
+    CurrencyUnit usd(u"USD", currStatus);
+    if (assertSuccess("Create USD", currStatus)) {
+        const MeasureUnit nonConvertible[] = {
+            usd,
+            MeasureUnit::getGenericTemperature(),
+            MeasureUnit(),
+        };
+        for (const auto &u : nonConvertible) {
+            UErrorCode status = U_ZERO_ERROR;
+            MeasureUnit::getMeter().convertFrom(1.0, u, status);
+            assertEquals("meter <- nonConvertible", U_ILLEGAL_ARGUMENT_ERROR, status);
+
+            status = U_ZERO_ERROR;
+            u.convertFrom(1.0, u, status);
+            assertEquals("nonConvertible <- nonConvertible", U_ILLEGAL_ARGUMENT_ERROR, status);
+        }
+    }
+
+    // Pre-existing failure status is preserved without overwriting
+    {
+        UErrorCode status = U_INTERNAL_PROGRAM_ERROR;
+        assertEquals("Pre-existing failure double",
+                     0.0,
+                     MeasureUnit::getMeter().convertFrom(100.0, MeasureUnit::getCentimeter(), status));
+        assertEquals("Pre-existing status preserved", U_INTERNAL_PROGRAM_ERROR, status);
+    }
 }
 
 

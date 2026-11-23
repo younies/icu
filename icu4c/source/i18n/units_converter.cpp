@@ -14,6 +14,7 @@
 #include "uassert.h"
 #include "unicode/errorcode.h"
 #include "unicode/localpointer.h"
+#include "unicode/measure.h"
 #include "unicode/stringpiece.h"
 #include "units_converter.h"
 #include <algorithm>
@@ -847,6 +848,64 @@ ConversionInfo UnitsConverter::getConversionInfo() const {
 }
 
 } // namespace units
+
+double MeasureUnit::convertFrom(double value, const MeasureUnit& other, UErrorCode& status) const {
+    if (U_FAILURE(status)) {
+        return 0.0;
+    }
+
+    MeasureUnitImpl thisTemp;
+    const MeasureUnitImpl& thisImpl = MeasureUnitImpl::forMeasureUnit(*this, thisTemp, status);
+    MeasureUnitImpl otherTemp;
+    const MeasureUnitImpl& otherImpl = MeasureUnitImpl::forMeasureUnit(other, otherTemp, status);
+    if (U_FAILURE(status)) {
+        return 0.0;
+    }
+
+    if (thisImpl.complexity == UMEASURE_UNIT_MIXED ||
+        otherImpl.complexity == UMEASURE_UNIT_MIXED ||
+        thisImpl.singleUnits.length() == 0 ||
+        otherImpl.singleUnits.length() == 0) {
+        status = U_ILLEGAL_ARGUMENT_ERROR;
+        return 0.0;
+    }
+
+    units::ConversionRates ratesInfo(status);
+    if (U_FAILURE(status)) {
+        return 0.0;
+    }
+
+    UErrorCode convStatus = U_ZERO_ERROR;
+    units::UnitsConverter converter(otherImpl, thisImpl, ratesInfo, convStatus);
+    if (U_FAILURE(convStatus)) {
+        status = (convStatus == U_ARGUMENT_TYPE_MISMATCH)
+                     ? U_UNITS_INCOMPATIBLE_ERROR
+                     : convStatus;
+        return 0.0;
+    }
+
+    return converter.convert(value);
+}
+
+Measure MeasureUnit::convertFrom(const Measure& measure, UErrorCode& status) const {
+    if (U_FAILURE(status)) {
+        return Measure(0.0, new MeasureUnit(), status);
+    }
+
+    double sourceValue = measure.getNumber().getDouble(status);
+    double convertedValue = convertFrom(sourceValue, measure.getUnit(), status);
+    if (U_FAILURE(status)) {
+        return Measure(0.0, new MeasureUnit(), status);
+    }
+
+    LocalPointer<MeasureUnit> clonedUnit(clone(), status);
+    if (U_FAILURE(status)) {
+        return Measure(0.0, new MeasureUnit(), status);
+    }
+
+    return Measure(convertedValue, clonedUnit.orphan(), status);
+}
+
 U_NAMESPACE_END
 
 #endif /* #if !UCONFIG_NO_FORMATTING */

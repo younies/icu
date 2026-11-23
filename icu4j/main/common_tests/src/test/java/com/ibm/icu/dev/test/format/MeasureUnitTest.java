@@ -27,6 +27,7 @@ import com.ibm.icu.util.NoUnit;
 import com.ibm.icu.util.TimeUnit;
 import com.ibm.icu.util.TimeUnitAmount;
 import com.ibm.icu.util.ULocale;
+import com.ibm.icu.util.UnitsIncompatibleException;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -2244,6 +2245,252 @@ public class MeasureUnitTest extends CoreTestFmwk {
                 "meter",
                 m2m.getSingleUnits().get(0).getSimpleUnitID());
         assertEquals("meter-square-meter: identifier", "cubic-meter", m2m.build().getIdentifier());
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    public void TestConvertFrom() {
+        class ConversionCase {
+            final MeasureUnit source;
+            final MeasureUnit target;
+            final double input;
+            final double expected;
+            final double delta;
+
+            ConversionCase(
+                    MeasureUnit source,
+                    MeasureUnit target,
+                    double input,
+                    double expected,
+                    double delta) {
+                this.source = source;
+                this.target = target;
+                this.input = input;
+                this.expected = expected;
+                this.delta = delta;
+            }
+        }
+
+        MeasureUnit sqFtPerSec = MeasureUnit.forIdentifier("square-foot-per-second");
+        MeasureUnit sqMPerSec = MeasureUnit.forIdentifier("square-meter-per-second");
+        MeasureUnit secPerMeter = MeasureUnit.forIdentifier("second-per-meter");
+        MeasureUnit milePer100Hour =
+                MeasureUnit.MILE
+                        .product(MeasureUnit.HOUR.reciprocal())
+                        .withConstantDenominator(100);
+        MeasureUnit foodCalorie = MeasureUnit.forIdentifier("foodcalorie");
+        MeasureUnit mebibyte = MeasureUnit.forIdentifier("mebibyte");
+
+        ConversionCase[] cases = {
+            // Single and prefixed units
+            new ConversionCase(MeasureUnit.CENTIMETER, MeasureUnit.METER, 100.0, 1.0, 1e-12),
+            new ConversionCase(MeasureUnit.METER, MeasureUnit.CENTIMETER, 1.0, 100.0, 1e-9),
+            new ConversionCase(MeasureUnit.KILOMETER, MeasureUnit.METER, 2.5, 2500.0, 1e-9),
+            new ConversionCase(MeasureUnit.FOOT, MeasureUnit.METER, 3.0, 0.9144, 1e-12),
+            new ConversionCase(MeasureUnit.INCH, MeasureUnit.CENTIMETER, 10.0, 25.4, 1e-12),
+            new ConversionCase(MeasureUnit.OUNCE, MeasureUnit.POUND, 16.0, 1.0, 1e-12),
+            new ConversionCase(mebibyte, MeasureUnit.BYTE, 1.0, 1048576.0, 1e-9),
+            new ConversionCase(MeasureUnit.METER, MeasureUnit.METER, 42.5, 42.5, 1e-12),
+
+            // Temperature with offsets
+            new ConversionCase(MeasureUnit.CELSIUS, MeasureUnit.FAHRENHEIT, 0.0, 32.0, 1e-9),
+            new ConversionCase(MeasureUnit.CELSIUS, MeasureUnit.FAHRENHEIT, -40.0, -40.0, 1e-9),
+            new ConversionCase(MeasureUnit.CELSIUS, MeasureUnit.FAHRENHEIT, 100.0, 212.0, 1e-9),
+            new ConversionCase(MeasureUnit.FAHRENHEIT, MeasureUnit.CELSIUS, 32.0, 0.0, 1e-9),
+            new ConversionCase(MeasureUnit.KELVIN, MeasureUnit.CELSIUS, 0.0, -273.15, 1e-9),
+            new ConversionCase(MeasureUnit.KELVIN, MeasureUnit.CELSIUS, 300.0, 26.85, 1e-9),
+            new ConversionCase(
+                    MeasureUnit.FAHRENHEIT, MeasureUnit.FAHRENHEIT, 1000.0, 1000.0, 1e-9),
+
+            // Compound units and constant denominators
+            new ConversionCase(
+                    MeasureUnit.KILOMETER_PER_HOUR, MeasureUnit.METER_PER_SECOND, 3.6, 1.0, 1e-12),
+            new ConversionCase(MeasureUnit.HECTARE, MeasureUnit.SQUARE_METER, 1.0, 10000.0, 1e-9),
+            new ConversionCase(sqFtPerSec, sqMPerSec, 1.0, 0.09290304, 1e-12),
+            new ConversionCase(milePer100Hour, MeasureUnit.METER_PER_SECOND, 1.0, 0.0044704, 1e-12),
+
+            // Reciprocal conversions
+            new ConversionCase(
+                    MeasureUnit.LITER_PER_100KILOMETERS,
+                    MeasureUnit.MILE_PER_GALLON,
+                    6.6,
+                    35.638573,
+                    1e-4),
+            new ConversionCase(MeasureUnit.METER_PER_SECOND, secPerMeter, 2.0, 0.5, 1e-12),
+
+            // Special scale (Beaufort)
+            new ConversionCase(MeasureUnit.BEAUFORT, MeasureUnit.METER_PER_SECOND, 4.0, 6.75, 1e-9),
+            new ConversionCase(MeasureUnit.METER_PER_SECOND, MeasureUnit.BEAUFORT, 6.75, 4.0, 1e-9),
+
+            // Aliases
+            new ConversionCase(foodCalorie, MeasureUnit.KILOCALORIE, 5.0, 5.0, 1e-12),
+            new ConversionCase(MeasureUnit.METRIC_TON, MeasureUnit.TONNE, 2.0, 2.0, 1e-12),
+            new ConversionCase(
+                    MeasureUnit.PART_PER_MILLION, MeasureUnit.PERCENT, 10000.0, 1.0, 1e-12),
+        };
+
+        for (ConversionCase c : cases) {
+            double actual = c.target.convertFrom(c.input, c.source);
+            assertEquals(
+                    c.source.getIdentifier() + " -> " + c.target.getIdentifier(),
+                    c.expected,
+                    actual,
+                    c.delta);
+        }
+
+        // Special IEEE-754 values
+        assertTrue(
+                "NaN propagation",
+                Double.isNaN(MeasureUnit.METER.convertFrom(Double.NaN, MeasureUnit.FOOT)));
+        assertEquals(
+                "Linear +Infinity",
+                Double.POSITIVE_INFINITY,
+                MeasureUnit.METER.convertFrom(Double.POSITIVE_INFINITY, MeasureUnit.FOOT),
+                0.0);
+        assertEquals(
+                "Linear -Infinity",
+                Double.NEGATIVE_INFINITY,
+                MeasureUnit.METER.convertFrom(Double.NEGATIVE_INFINITY, MeasureUnit.FOOT),
+                0.0);
+        assertEquals(
+                "Reciprocal zero -> +Infinity",
+                Double.POSITIVE_INFINITY,
+                MeasureUnit.MILE_PER_GALLON.convertFrom(0.0, MeasureUnit.LITER_PER_100KILOMETERS),
+                0.0);
+        assertEquals(
+                "Reciprocal +Infinity -> zero",
+                0.0,
+                MeasureUnit.LITER_PER_100KILOMETERS.convertFrom(
+                        Double.POSITIVE_INFINITY, MeasureUnit.MILE_PER_GALLON),
+                0.0);
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    public void TestConvertFromMeasure() {
+        Measure cmMeasure = new Measure(new java.math.BigDecimal("250"), MeasureUnit.CENTIMETER);
+        Measure mMeasure = MeasureUnit.METER.convertFrom(cmMeasure);
+        assertEquals("Measure unit", MeasureUnit.METER, mMeasure.getUnit());
+        assertEquals("Measure value", 2.5, mMeasure.getNumber().doubleValue(), 1e-12);
+
+        Measure minutes = new Measure(150, MeasureUnit.MINUTE);
+        Measure hours = MeasureUnit.HOUR.convertFrom(minutes);
+        assertEquals("TimeUnit target unit", MeasureUnit.HOUR, hours.getUnit());
+        assertEquals("TimeUnit converted value", 2.5, hours.getNumber().doubleValue(), 1e-12);
+
+        Measure sameUnit = MeasureUnit.METER.convertFrom(new Measure(12.5, MeasureUnit.METER));
+        assertEquals("Same unit", MeasureUnit.METER, sameUnit.getUnit());
+        assertEquals("Same unit value", 12.5, sameUnit.getNumber().doubleValue(), 1e-12);
+    }
+
+    @Test
+    @SuppressWarnings("deprecation")
+    public void TestConvertFromErrors() {
+        // Incompatible units throw UnitsIncompatibleException
+        try {
+            MeasureUnit.METER.convertFrom(1.0, MeasureUnit.KILOGRAM);
+            fail("Expected UnitsIncompatibleException for meter <- kilogram");
+        } catch (UnitsIncompatibleException expected) {
+            // Expected
+        }
+
+        try {
+            MeasureUnit.SECOND.convertFrom(1.0, MeasureUnit.HERTZ);
+            fail("Expected UnitsIncompatibleException for second <- hertz");
+        } catch (UnitsIncompatibleException expected) {
+            // Expected
+        }
+
+        try {
+            MeasureUnit.METER.convertFrom(new Measure(1.0, MeasureUnit.KILOGRAM));
+            fail("Expected UnitsIncompatibleException for Measure meter <- kilogram");
+        } catch (UnitsIncompatibleException expected) {
+            // Expected
+        }
+
+        // Mixed units throw IllegalArgumentException (not UnitsIncompatibleException)
+        MeasureUnit footAndInch = MeasureUnit.forIdentifier("foot-and-inch");
+        MeasureUnit[] mixedPairs = {
+            footAndInch,
+            MeasureUnit.METER,
+            MeasureUnit.METER,
+            footAndInch,
+            footAndInch,
+            footAndInch,
+        };
+        for (int i = 0; i < mixedPairs.length; i += 2) {
+            MeasureUnit target = mixedPairs[i];
+            MeasureUnit source = mixedPairs[i + 1];
+            try {
+                target.convertFrom(1.0, source);
+                fail("Expected IllegalArgumentException for mixed unit");
+            } catch (UnitsIncompatibleException unexpected) {
+                fail(
+                        "Mixed units should throw IllegalArgumentException, not UnitsIncompatibleException");
+            } catch (IllegalArgumentException expected) {
+                // Expected
+            }
+
+            try {
+                target.convertFrom(new Measure(1.0, source));
+                fail("Expected IllegalArgumentException for mixed Measure");
+            } catch (UnitsIncompatibleException unexpected) {
+                fail(
+                        "Mixed units should throw IllegalArgumentException, not UnitsIncompatibleException");
+            } catch (IllegalArgumentException expected) {
+                // Expected
+            }
+        }
+
+        // Format-only and currency units throw IllegalArgumentException
+        MeasureUnit usd = Currency.getInstance("USD");
+        for (MeasureUnit nonConvertible :
+                new MeasureUnit[] {usd, MeasureUnit.GENERIC_TEMPERATURE}) {
+            try {
+                MeasureUnit.METER.convertFrom(1.0, nonConvertible);
+                fail("Expected IllegalArgumentException for " + nonConvertible);
+            } catch (UnitsIncompatibleException unexpected) {
+                fail("Non-convertible unit should throw IllegalArgumentException");
+            } catch (IllegalArgumentException expected) {
+                // Expected
+            }
+
+            try {
+                nonConvertible.convertFrom(1.0, nonConvertible);
+                fail("Expected IllegalArgumentException for self-conversion of " + nonConvertible);
+            } catch (UnitsIncompatibleException unexpected) {
+                fail("Non-convertible unit should throw IllegalArgumentException");
+            } catch (IllegalArgumentException expected) {
+                // Expected
+            }
+        }
+
+        // Null checks
+        try {
+            MeasureUnit.METER.convertFrom(1.0, null);
+            fail("Expected NullPointerException for null MeasureUnit");
+        } catch (NullPointerException expected) {
+            // Expected
+        }
+
+        try {
+            MeasureUnit.METER.convertFrom((Measure) null);
+            fail("Expected NullPointerException for null Measure");
+        } catch (NullPointerException expected) {
+            // Expected
+        }
+
+        // Exercise all UnitsIncompatibleException constructors
+        RuntimeException cause = new RuntimeException("cause");
+        UnitsIncompatibleException exEmpty = new UnitsIncompatibleException();
+        assertNull("Empty constructor message", exEmpty.getMessage());
+        UnitsIncompatibleException exMsg = new UnitsIncompatibleException("incompatible");
+        assertEquals("Message constructor", "incompatible", exMsg.getMessage());
+        UnitsIncompatibleException exCause = new UnitsIncompatibleException(cause);
+        assertSame("Cause constructor", cause, exCause.getCause());
+        UnitsIncompatibleException exBoth = new UnitsIncompatibleException("incompatible", cause);
+        assertEquals("Message+cause message", "incompatible", exBoth.getMessage());
+        assertSame("Message+cause cause", cause, exBoth.getCause());
     }
 
     private void verifyCompoundUnit(
